@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 
 namespace DTSGame.Client.Models
 {
@@ -64,6 +65,8 @@ namespace DTSGame.Client.Models
     public class WSMessage
     {
         public int code;
+        public JObject data;
+
     }
 
     /// <summary>
