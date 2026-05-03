@@ -22,7 +22,7 @@ public class GameAgent : MonoBehaviour
     void Update()
     {
         if(!isNav)return;
-        EntityAgent agent = PlayerManager.Instance.GetAgent(sid);
+        PlayerEntity agent = PlayerManager.Instance.GetAgent(sid);
         if (!agent.IsLocalPlayer)
         {
             return;
@@ -42,7 +42,7 @@ public class GameAgent : MonoBehaviour
            PlayerManager.Instance.SetAgentPrefVelocity(sid, new Vector2(0, 0));
             return;
         }
-        Vector2 goal =GameMainManager.Instance.mousePosition- PlayerManager.Instance.GetAgentPosition(sid);;
+        Vector2 goal =Root.Instance.mousePosition- PlayerManager.Instance.GetAgentPosition(sid);;
         
         if (Math.Sqrt(goal.x * goal.x + goal.y * goal.y) > 1)
         {

@@ -3,24 +3,24 @@ using UnityEngine;
 
 namespace Room
 {
-    public class RoomArea
+    public class Room
     {
         public int id;
-        public List<EntityAgent> entities;
+        public List<PlayerEntity> entities;
 
         public GameObject flagMin;
         public GameObject flagMax;
 
 
-        public void AddEntity(EntityAgent entity)
+        public void AddEntity(PlayerEntity playerEntity)
         {
             
-            entities.Add(entity);
+            entities.Add(playerEntity);
         }
 
-        public void RemoveEntity(EntityAgent entity)
+        public void RemoveEntity(PlayerEntity playerEntity)
         {
-            entities.Remove(entity);
+            entities.Remove(playerEntity);
         }
 
         public void RemoveAllEntities()
