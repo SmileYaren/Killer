@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using DTSGame.Client.Models;
 
@@ -73,6 +74,7 @@ namespace DTSGame.Client.Core
             Debug.Log("[NetworkManager] Initialized");
         }
 
+        public event Action<SelectRoomData> OnSelectRoomData;
         private void RegisterWebSocketEvents()
         {
             _webSocketClient.OnConnected += () =>
@@ -98,6 +100,11 @@ namespace DTSGame.Client.Core
             _webSocketClient.OnUserAssetUpdate += (balance) =>
             {
                 Debug.Log($"[NetworkManager] Balance updated: {balance}");
+            };
+            _webSocketClient.OnSelectRooom += (data) =>
+            {
+                Debug.Log($"[NetworkManager] OnSelectRooom: {data}");
+                OnSelectRoomData?.Invoke(data);
             };
         }
 
@@ -131,9 +138,9 @@ namespace DTSGame.Client.Core
         /// <summary>
         /// 连接到游戏 WebSocket
         /// </summary>
-        public void ConnectToGame(string token = null)
+        public void ConnectToGame(string token = null, Action success = null,Action<AuthResultData>  authorFinish =null)
         {
-            _webSocketClient.Connect(token ?? GetCurrentToken());
+            _webSocketClient.Connect(token ?? GetCurrentToken(),success,authorFinish);
         }
 
         /// <summary>

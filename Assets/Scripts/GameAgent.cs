@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using DG.Tweening;
+using Room;
 using UnityEngine;
 using Random = System.Random;
 using Vector2 = UnityEngine.Vector2;
@@ -21,8 +22,10 @@ public class GameAgent : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
+        return;
         if(!isNav)return;
         PlayerEntity agent = PlayerManager.Instance.GetAgent(sid);
+        if(agent==null)return;
         if (!agent.IsLocalPlayer)
         {
             return;
@@ -73,13 +76,28 @@ public class GameAgent : MonoBehaviour
         //                                              new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)));
     }
 
-    public void Move(int pathId)
+    public void Move(int pathId,bool rightNow = false)
     {
          var p=GamePathController.Instance.GetRoadPaths(pathId);
-         transform.DOPath(p.GetLst(),3,PathType.Linear).OnComplete(() =>
+         float time = rightNow ? 0 : 3;
+         transform.DOPath(p.GetLst(),time,PathType.Linear).OnComplete(() =>
          {
              isNav = false;
          });
+    }
+
+
+
+    /// <summary>
+    /// 立即切换房间
+    /// </summary>
+    /// <param name="targetRoomId"></param>
+    /// <exception cref="NotImplementedException"></exception>
+    public void MoveImmiditately(int targetRoomId)
+    {
+        Vector3 pos = RoomManager.Instance.GetRoomRandomPosition(targetRoomId);
+
+        transform.position = pos;
     }
 }
 

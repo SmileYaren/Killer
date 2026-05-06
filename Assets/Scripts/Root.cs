@@ -1,11 +1,11 @@
-﻿using System.Collections.Generic;
+﻿using Data;
 using DTSGame.Client.Core;
 using DTSGame.Client.Managers;
 using DTSGame.Client.Models;
 using Lean;
-using UnityEditor.Embree;
+using Room;
+using StateMacine;
 using UnityEngine;
-using UnityEngine.Assertions;
 using UnityEngine.Events;
 using Vector2 = UnityEngine.Vector2;
 
@@ -22,18 +22,31 @@ public class Root : SingletonBehaviour<Root>
     
     public AuthManager authManager;
 
+    /// <summary>
+    /// 游戏创建管理
+    /// </summary>
     public GameEnterController gameEnterController;
+    /// <summary>
+    /// 状态机管理器
+    /// </summary>
+    public StateMachineManager mStateMachineManager { get; private set; }
+
+
     void Awake()
     {
+        
+        mStateMachineManager = new StateMachineManager();
         gameManager = new GameManager();
         authManager = new AuthManager();
+        gameManager.OnSelectRoom += OnSelectRoom;
     }
+
+  
+
     // Use this for initialization
     void Start()
     {
-
-
-        UserInfo localUser = null;
+        
         //token 验证
         authManager.ValidateCurrentToken((state, info) =>
         {
@@ -47,15 +60,15 @@ public class Root : SingletonBehaviour<Root>
             else
             {
                 Debug.Log($"Auth Token: {JsonUtility.ToJson(info)}");
-                localUser = info;
+                // localUser = info;
                 authManager.Login(info.username,OnLoginSuccess);
 
             }
         });
       
         
-        //获取杀手房间统计
-         gameManager.GetKillRoomStats(GetSkillRoomStateCallback);
+        // //获取杀手房间统计
+        //  gameManager.GetKillRoomStats(GetSkillRoomStateCallback);
  
 
         initEvent?.Invoke(this);
@@ -89,8 +102,21 @@ public class Root : SingletonBehaviour<Root>
     {
         Debug.Log($"OnLoginSuccess: {arg1} {arg2}   {JsonUtility.ToJson(arg3)}");
         
+        GameDataManager.Instance.userInfo = arg3.user;
         //连接游戏服务器 websocket connect
-        gameManager.ConnectToGame();
+        gameManager.ConnectToGame(null,(a) =>
+        {
+            var pos= RoomManager.Instance.GetRoomRandomPosition(0);
+            UserInfoItem info = new UserInfoItem();
+            info.userId = a.user_id.ToString();
+            info.roomId = 0;
+            GameDataManager.Instance.roomId = 0;
+            Debug.Log($"$创建本地角色。{info.userId}  {info.roomId}");
+            //进入等待区h
+            gameEnterController.CreateAgent(info,pos);
+            
+        });
+    
     }
 
     private void UpdateMousePosition()
@@ -124,16 +150,32 @@ public class Root : SingletonBehaviour<Root>
             Player.Move(roadId);
         }
 
+        if (Input.GetKeyDown(KeyCode.Alpha1))
+        {
+            gameManager.JoinRoom(1);
+        }
+            
     }
 
+    /// <summary>
+    ///玩家 移动到房间
+    /// </summary>
+    /// <param name="roomId"></param>
     public void SetTargetRoom(int roomId)
     {
         //根据房间id 移动角色
-        var Player= GameEnterController.Instance.GetRandomAgent();
-        
-        Player.Move(roomId);
-
+        var Player= GameEnterController.Instance.GetLocalPlayerAgent();
+        Player.Move(roomId,GameDataManager.Instance.roomId != 0);
         gameManager.JoinRoom(roomId);
 
+    }
+    /// <summary>
+    /// Response-确认房间完成
+    /// </summary>
+    /// <param name="obj"></param>
+    private void OnSelectRoom(SelectRoomData obj)
+    {
+        Debug.Log($"selectRoom : {obj.roomId}");
+        GameDataManager.Instance.roomId = obj.roomId;
     }
 }

@@ -6,14 +6,16 @@ using UnityEngine;
 namespace DTSGame.Client.Core
 {
     /// <summary>
-    /// Unity Native WebSocket 实现
+    /// Unity Native WebSocket 实现（适配器模式）
     /// 使用 Unity 内置的 WebSocket 支持（基于 C# 的 System.Net.WebSockets）
     /// 需要 Unity 2018.3+ 和 .NET 4.x 或更高版本
     /// 
     /// 处理粘包/拆包：ReceiveAsync 可能将一条消息分成多次接收，
     /// 通过检查 EndOfMessage 标志来拼接完整消息。
+    /// 
+    /// 适用于：Windows、macOS、Linux、Android、iOS 等原生平台
     /// </summary>
-    public class NativeWebSocket
+    public class NativeWebSocket : IWebSocket
     {
         private System.Net.WebSockets.ClientWebSocket _webSocket;
         private Uri _uri;
@@ -93,7 +95,8 @@ namespace DTSGame.Client.Core
                         break;
                     }
 
-                    if (result.MessageType == System.Net.WebSockets.WebSocketMessageType.Text)
+                    if (result.MessageType == System.Net.WebSockets.WebSocketMessageType.Text ||
+                        result.MessageType == System.Net.WebSockets.WebSocketMessageType.Binary)
                     {
                         // 将本次接收到的数据加入消息缓冲区
                         if (result.Count > 0)

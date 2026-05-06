@@ -1,15 +1,19 @@
 using System;
 using System.Collections.Generic;
+using Data;
 using UnityEngine;
 using DTSGame.Client.Core;
 using DTSGame.Client.Models;
+using StateMacine;
+using StateMacine.GameState;
+using StateMacine.State;
 
 namespace DTSGame.Client.Managers
 {
     /// <summary>
     /// 游戏管理器 - 处理游戏核心逻辑和 WebSocket 通信
     /// </summary>
-    public class GameManager
+    public class GameManager: SingletonBehaviour<GameManager>
     {
         private readonly NetworkManager _network;
         private GameInfoData _currentGameInfo;
@@ -29,6 +33,9 @@ namespace DTSGame.Client.Managers
         public event Action<GameInfoData> OnGameInfoUpdated;
         public event Action<GameState> OnGameStateChanged;
         public event Action<int> OnCountdownUpdated;
+        /// <summary>
+        /// 杀手来了
+        /// </summary>
         public event Action<int> OnKillRoomRevealed;
         public event Action<double, double> OnWinResult;  // inputAmount, winAmount
         public event Action<double, double> OnLoseResult; // inputAmount, loseAmount
@@ -47,15 +54,64 @@ namespace DTSGame.Client.Managers
         public event Action<RoomUpdatedData> OnRoomUpdated;
         public event Action<BetPlacedData> OnBetPlacedBroadcast;
         public event Action<BettingStoppedData> OnBettingStopped;
+        public event Action<SelectRoomData> OnSelectRoom;
 
+        /// <summary>
+        /// 游戏信息
+        /// </summary>
         public GameInfoData CurrentGameInfo => _currentGameInfo;
+        /// <summary>
+        /// 用户资产
+        /// </summary>
         public double UserBalance => _userBalance;
+        /// <summary>
+        /// 当前服务器的游戏状态
+        /// </summary>
         public GameState CurrentState { get; private set; } = GameState.Idle;
+
+        /// <summary>
+        /// 游戏状态机
+        /// </summary>
+        public GameStateManager gameStateManager { get; private set; }
 
         public GameManager()
         {
             _network = NetworkManager.Instance;
+            gameStateManager = new GameStateManager();
             RegisterEvents();
+            OnGameInfoUpdated+=GameInfoUpdated;
+            OnGameStateChanged+=GameStateChanged;
+            
+        }
+
+     
+        /// <summary>
+        /// 同步服务器状态后 更改客户端的状态
+        /// </summary>
+        /// <param name="_state"></param>
+
+        private void GameStateChanged(GameState _state)
+        {
+            switch (_state)
+            {
+                case GameState.Idle:
+                    gameStateManager.ChangeState( GmaeStateType.Idle);
+                    break;
+                case GameState.Waiting:
+                    gameStateManager.ChangeState( GmaeStateType.Waitting);
+                    break;
+                case GameState.Playing:
+                    gameStateManager.ChangeState( GmaeStateType.Playing);
+                    break;
+                case GameState.Settling:
+                    gameStateManager.ChangeState( GmaeStateType.Settling);
+                    break;
+            }
+        }
+
+        private void GameInfoUpdated(GameInfoData obj)
+        {
+
         }
 
         private void RegisterEvents()
@@ -141,12 +197,16 @@ namespace DTSGame.Client.Managers
             {
                 OnBettingStopped?.Invoke(data);
             };
+            _network.WebSocket.OnSelectRooom += (data) =>
+            {
+                OnSelectRoom?.Invoke(data);
+            };
         }
 
         /// <summary>
         /// 连接到游戏
         /// </summary>
-        public void ConnectToGame()
+        public void ConnectToGame(Action onSuccess,Action<AuthResultData>  authorFinish)
         {
             Debug.Log("web socket connect to game");
             string token = PlayerPrefs.GetString("auth_token", "");
@@ -156,7 +216,7 @@ namespace DTSGame.Client.Managers
                 return;
             }
 
-            _network.ConnectToGame(token);
+            _network.ConnectToGame(token,onSuccess,authorFinish);
         }
 
         /// <summary>
@@ -175,10 +235,11 @@ namespace DTSGame.Client.Managers
         {
             if (roomId < 1 || roomId > 8)
             {
-                Debug.LogError("[GameManager] Invalid room ID. Must be 1-8.");
+                Debug.LogError("[GameManager] Invalid room ID. Must be  1-8.");
                 return;
             }
 
+            GameDataManager.Instance.roomId = roomId;
             _network.JoinRoom(roomId);
         }
 

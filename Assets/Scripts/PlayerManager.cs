@@ -6,14 +6,24 @@ using UnityEngine;
 
 public class PlayerEntity
 {
+    /// <summary>
+    /// 用户id
+    /// </summary>
     public int id;
     public int gold;
     public int health;
     public UnityEngine.Vector2 Velocity;
 
+    /// <summary>
+    /// 世界位置
+    /// </summary>
     public Vector2 position_;
     public bool needDelete_;
 
+    /// <summary>
+    /// 当前房间号
+    /// </summary>
+    public int curRoomId;
     private int checkTime = 10;
     private int tick = 0;
     public PlayerEntity(int sTotalID, int roomId, Vector2 mouPosition)
@@ -31,10 +41,28 @@ public class PlayerEntity
     /// <param name="item"></param>
     public void UpdateSelf(UserInfoItem item)
     {
+        Tick();
+    }
+
+    public void UpdateSelf(GameUser user)
+    {
+
+        if (user.room_Id != curRoomId)
+        {
+            //更换房间
+            curRoomId = user.room_Id;
+            // RoomManager.Instance.ChangePlayerRoom(curRoomId,user.userId,user.room_Id);
+            GameEnterController.Instance.ChangeRoom(curRoomId,user.userId,user.room_Id);
+        }
+        Tick();
+    }
+
+    private void Tick()
+    {
         if (tick > checkTime)
         {
             tick = 0;
-            PlayerManager.Instance.Remove(this);
+            // PlayerManager.Instance.Remove(this);
         }
         tick++;
     }
@@ -60,24 +88,31 @@ public class PlayerManager : SingletonBehaviour<PlayerManager>
         OnAddEvent();
         return agent.id;
     }
-    public int Add(UserInfoItem userInfoItem,UnityEngine.Vector2 mouPosition)
+    public int Add(int userID,int roomID,UnityEngine.Vector2 mouPosition)
     {
-        int userId = int.Parse(userInfoItem.userId);
-        PlayerEntity agent = new PlayerEntity(userId,userInfoItem.roomId,mouPosition);
+
+        if (agentIdToIndex.ContainsKey(userID))
+        {
+            Debug.LogError($"已经包含角色id {userID}!");
+            return -1;
+        }
+        PlayerEntity agent = new PlayerEntity(userID,roomID,mouPosition);
+        
+        // int index = agents_.Count - 1;
+        // int agentNo = agents_[index].id;
+        agentIdToIndex.Add(userID, agents_.Count);
+        agentIndexToID.Add(agents_.Count, userID);
         agents_.Add(agent);
-        if(userInfoItem.roomId>0&&userInfoItem.roomId<9)
-        RoomManager.Instance.AddUser(agent, userInfoItem.roomId);
-        OnAddEvent();
+        if(roomID>=0&&roomID<9)
+            RoomManager.Instance.AddUser(agent,roomID);
+
         return agent.id;
     }
     private void OnAddEvent()
     {
         if(agents_.Count == 0)
             return;
-        int index = agents_.Count - 1;
-        int agentNo = agents_[index].id;
-        agentIdToIndex.Add(agentNo, index);
-        agentIndexToID.Add(index, agentNo);
+
     }
     private void UpdateDeleteAgent()
     {
@@ -132,6 +167,10 @@ public class PlayerManager : SingletonBehaviour<PlayerManager>
 
     public PlayerEntity GetAgent(int sid)
     {
+        if (!agentIdToIndex.ContainsKey(sid))
+        {
+            return null;
+        }
         return agents_[agentIdToIndex[sid]];
     }
 

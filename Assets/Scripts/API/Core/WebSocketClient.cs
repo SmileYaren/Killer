@@ -4,19 +4,17 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using DTSGame.Client.Models;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace DTSGame.Client.Core
 {
     /// <summary>
     /// WebSocket 客户端 - 对接游戏实时通信
-    /// 使用 NativeWebSocket（基于 System.Net.WebSockets）实现
+    /// 使用 IWebSocket 接口，自动适配平台（原生/WebGL）
     /// </summary>
     public class WebSocketClient : IDisposable
     {
         private readonly GameConfig _config;
-        private NativeWebSocket _nativeWebSocket;
+        private IWebSocket _webSocket;
         private string _token;
         private bool _isConnected;
         private bool _isAuthenticated;
@@ -38,6 +36,9 @@ namespace DTSGame.Client.Core
         public event Action<LoseResultData> OnLoseResult;
         public event Action<BetResultData> OnBetResult;
         public event Action<double> OnUserAssetUpdate;
+        /// <summary>
+        /// 游戏结束
+        /// </summary>
         public event Action<EndResultData> OnGameEnd;
         public event Action<List<GameModeData>> OnGameModeInfo;
 
@@ -46,6 +47,7 @@ namespace DTSGame.Client.Core
         public event Action<RoomUpdatedData> OnRoomUpdated;
         public event Action<BetPlacedData> OnBetPlaced;
         public event Action<BettingStoppedData> OnBettingStopped;
+        public event Action<SelectRoomData> OnSelectRooom;
 
         public bool IsConnected => _isConnected;
         public bool IsAuthenticated => _isAuthenticated;
@@ -66,7 +68,7 @@ namespace DTSGame.Client.Core
         /// <summary>
         /// 连接到 WebSocket 服务器
         /// </summary>
-        public void Connect(string token = null)
+        public void Connect(string token = null,Action onConnected = null,Action<AuthResultData> onAuthResult = null)
         {
             if (_isConnected) return;
 
@@ -74,6 +76,8 @@ namespace DTSGame.Client.Core
             _reconnectAttempts = 0;
 
             string wsUrl = _config.WebSocketUrl;
+            OnConnected += onConnected;
+            OnAuthResult += onAuthResult;
             if (!string.IsNullOrEmpty(_token))
             {
                 wsUrl += $"?token={Uri.EscapeDataString(_token)}";
@@ -81,17 +85,18 @@ namespace DTSGame.Client.Core
 
             Debug.Log($"[WebSocketClient] Connecting to {wsUrl}");
 
-            _nativeWebSocket = new NativeWebSocket(wsUrl);
-            RegisterNativeEvents();
-            _nativeWebSocket.Connect();
+            // 使用工厂创建平台适配的 WebSocket 实例
+            _webSocket = WebSocketFactory.Create(wsUrl);
+            RegisterWebSocketEvents();
+            _webSocket.Connect();
         }
 
         /// <summary>
-        /// 注册 NativeWebSocket 事件
+        /// 注册 WebSocket 事件
         /// </summary>
-        private void RegisterNativeEvents()
+        private void RegisterWebSocketEvents()
         {
-            _nativeWebSocket.OnOpen += () =>
+            _webSocket.OnOpen += () =>
             {
                 _isConnected = true;
                 Debug.Log("[WebSocketClient] Connected successfully");
@@ -107,19 +112,19 @@ namespace DTSGame.Client.Core
                 StartHeartbeat();
             };
 
-            _nativeWebSocket.OnMessage += (data) =>
+            _webSocket.OnMessage += (data) =>
             {
                 ProcessReceivedData(data);
             };
 
-            _nativeWebSocket.OnError += (error) =>
+            _webSocket.OnError += (error) =>
             {
                 Debug.LogError($"[WebSocketClient] Error: {error}");
                 OnError?.Invoke(error);
                 HandleReconnect();
             };
 
-            _nativeWebSocket.OnClose += (code) =>
+            _webSocket.OnClose += (code) =>
             {
                 Debug.Log($"[WebSocketClient] Closed with code: {code}");
                 _isConnected = false;
@@ -141,10 +146,10 @@ namespace DTSGame.Client.Core
             _isConnected = false;
             _isAuthenticated = false;
 
-            if (_nativeWebSocket != null)
+            if (_webSocket != null)
             {
-                _nativeWebSocket.Close();
-                _nativeWebSocket = null;
+                _webSocket.Close();
+                _webSocket = null;
             }
 
             OnDisconnected?.Invoke();
@@ -190,7 +195,7 @@ namespace DTSGame.Client.Core
         public void JoinRoom(int roomId)
         {
             if (!_isConnected || !_isAuthenticated) return;
-            if (roomId < 1 || roomId > 8)
+            if (roomId < 1|| roomId > 8)
             {
                 Debug.LogError("[WebSocketClient] Invalid room ID. Must be 1-8.");
                 return;
@@ -236,7 +241,7 @@ namespace DTSGame.Client.Core
             {
                 string json = JsonUtility.ToJson(message);
                 Debug.Log($"[WebSocketClient] Sending: {json}");
-                _nativeWebSocket?.Send(json);
+                _webSocket?.Send(json);
             }
             catch (Exception e)
             {
@@ -261,30 +266,110 @@ namespace DTSGame.Client.Core
             // try
             // {
                 // 先解析 code
-                var message = JsonConvert.DeserializeObject<WSMessage>(json);
+                var message = JsonUtility.FromJson<WSMessage>(json);
                 if (message == null) return;
-                HandleServerMessage(message.code, message.data);
-            // }
+
+                // 手动提取 data 字段的原始 JSON 字符串
+                // 查找第一个 "data": 后面的内容
+                string dataJson = ExtractDataJson(json);
+                HandleServerMessage(message.code, dataJson);
+            //}
             // catch (Exception e)
             // {
             //     Debug.LogError($"[WebSocketClient] Parse error: {e.Message}");
             // }
         }
 
-       
+        /// <summary>
+        /// 从原始 JSON 中提取 "data" 字段的值（保留原始 JSON 格式）
+        /// 支持：对象 {"key":"val"}、数字 100.5、字符串 "text"、数组 [...]、null
+        /// </summary>
+        private string ExtractDataJson(string json)
+        {
+            // 查找 "data": 的位置
+            string dataKey = "\"data\":";
+            int dataIndex = json.IndexOf(dataKey);
+            if (dataIndex < 0) return null;
+
+            // 跳过 "data": 本身
+            int startIndex = dataIndex + dataKey.Length;
+            // 跳过可能的空白字符
+            while (startIndex < json.Length && (json[startIndex] == ' ' || json[startIndex] == '\t'))
+            {
+                startIndex++;
+            }
+
+            if (startIndex >= json.Length) return null;
+
+            char firstChar = json[startIndex];
+
+            if (firstChar == '{')
+            {
+                // 对象类型：找到匹配的 }
+                int braceCount = 0;
+                for (int i = startIndex; i < json.Length; i++)
+                {
+                    if (json[i] == '{') braceCount++;
+                    else if (json[i] == '}') braceCount--;
+                    if (braceCount == 0)
+                    {
+                        return json.Substring(startIndex, i - startIndex + 1);
+                    }
+                }
+            }
+            else if (firstChar == '[')
+            {
+                // 数组类型：找到匹配的 ]
+                int bracketCount = 0;
+                for (int i = startIndex; i < json.Length; i++)
+                {
+                    if (json[i] == '[') bracketCount++;
+                    else if (json[i] == ']') bracketCount--;
+                    if (bracketCount == 0)
+                    {
+                        return json.Substring(startIndex, i - startIndex + 1);
+                    }
+                }
+            }
+            else if (firstChar == '"')
+            {
+                // 字符串类型：找到匹配的 "
+                for (int i = startIndex + 1; i < json.Length; i++)
+                {
+                    if (json[i] == '"' && json[i - 1] != '\\')
+                    {
+                        return json.Substring(startIndex, i - startIndex + 1);
+                    }
+                }
+            }
+            else
+            {
+                // 数字或布尔值：找到逗号或 }
+                for (int i = startIndex; i < json.Length; i++)
+                {
+                    if (json[i] == ',' || json[i] == '}' || json[i] == ']')
+                    {
+                        return json.Substring(startIndex, i - startIndex).Trim();
+                    }
+                }
+                // 如果一直到末尾
+                return json.Substring(startIndex).Trim();
+            }
+
+            return null;
+        }
 
         /// <summary>
         /// 处理服务器消息
         /// </summary>
-        private void HandleServerMessage(int code, JObject json)
+        private void HandleServerMessage(int code, string dataJson)
         {
-            string data = json.ToString();
             Debug.Log($"[WebSocketClient] Handle message code={code}");
 
             switch (code)
             {
                 case ServerMessageCode.AuthResult:
-                    AuthResultData authData = JsonConvert.DeserializeObject<AuthResultData>(data);
+                    var authData = JsonUtility.FromJson<AuthResultData>(dataJson);
                     _isAuthenticated = true;
                     OnAuthResult?.Invoke(authData);
                     break;
@@ -292,7 +377,7 @@ namespace DTSGame.Client.Core
                 case ServerMessageCode.GameResult:
                     // 游戏模式列表需要特殊处理，因为 JsonUtility 不支持直接解析 List<T>
                     // 这里使用包装方式
-                    var gameData = JsonConvert.DeserializeObject<GameModeListWrapper>(data);
+                    var gameData = JsonUtility.FromJson<GameModeListWrapper>(dataJson);
                     if (gameData?.list != null)
                     {
                         OnGameModeInfo?.Invoke(gameData.list);
@@ -300,47 +385,47 @@ namespace DTSGame.Client.Core
                     break;
 
                 case ServerMessageCode.PreparePhaseStart:
-                    var prepareData = JsonConvert.DeserializeObject<PreparePhaseStartData>(data);
+                    var prepareData = JsonUtility.FromJson<PreparePhaseStartData>(dataJson);
                     OnPreparePhaseStart?.Invoke(prepareData);
                     break;
 
                 case ServerMessageCode.StartResult:
-                    var startData = JsonConvert.DeserializeObject<GameStartData>(data);
+                    var startData = JsonUtility.FromJson<GameStartData>(dataJson);
                     OnGameStart?.Invoke(startData);
                     break;
 
                 case ServerMessageCode.SysSendResult:
-                    var infoData = JsonConvert.DeserializeObject<GameInfoData>(data);
+                    var infoData = JsonUtility.FromJson<GameInfoData>(dataJson);
                     OnGameInfo?.Invoke(infoData);
                     break;
 
                 case ServerMessageCode.BetResult:
-                    var betData = JsonConvert.DeserializeObject<BetResultData>(data);
+                    var betData = JsonUtility.FromJson<BetResultData>(dataJson);
                     OnBetResult?.Invoke(betData);
                     break;
 
                 case ServerMessageCode.KillResult:
-                    var killData = JsonConvert.DeserializeObject<KillResultData>(data);
+                    var killData = JsonUtility.FromJson<KillResultData>(dataJson);
                     OnKillResult?.Invoke(killData);
                     break;
 
                 case ServerMessageCode.WinResult:
-                    var winData = JsonConvert.DeserializeObject<WinResultData>(data);
+                    var winData = JsonUtility.FromJson<WinResultData>(dataJson);
                     OnWinResult?.Invoke(winData);
                     break;
 
                 case ServerMessageCode.LoseResult:
-                    var loseData = JsonConvert.DeserializeObject<LoseResultData>(data);
+                    var loseData = JsonUtility.FromJson<LoseResultData>(dataJson);
                     OnLoseResult?.Invoke(loseData);
                     break;
 
                 case ServerMessageCode.EndResult:
-                    var endData = JsonConvert.DeserializeObject<EndResultData>(data);
+                    var endData = JsonUtility.FromJson<EndResultData>(dataJson);
                     OnGameEnd?.Invoke(endData);
                     break;
 
                 case ServerMessageCode.UserAssetMessage:
-                    if (double.TryParse(data, out double balance))
+                    if (double.TryParse(dataJson, out double balance))
                     {
                         OnUserAssetUpdate?.Invoke(balance);
                     }
@@ -348,23 +433,27 @@ namespace DTSGame.Client.Core
 
                 // 房间管理消息
                 case ServerMessageCode.RoomInfo:
-                    var roomInfoData = JsonConvert.DeserializeObject<RoomInfoData>(data);
+                    var roomInfoData = JsonUtility.FromJson<RoomInfoData>(dataJson);
                     OnRoomInfo?.Invoke(roomInfoData);
                     break;
 
                 case ServerMessageCode.RoomUpdated:
-                    var roomUpdatedData = JsonConvert.DeserializeObject<RoomUpdatedData>(data);
+                    var roomUpdatedData = JsonUtility.FromJson<RoomUpdatedData>(dataJson);
                     OnRoomUpdated?.Invoke(roomUpdatedData);
                     break;
 
                 case ServerMessageCode.BetPlaced:
-                    var betPlacedData = JsonConvert.DeserializeObject<BetPlacedData>(data);
+                    var betPlacedData = JsonUtility.FromJson<BetPlacedData>(dataJson);
                     OnBetPlaced?.Invoke(betPlacedData);
                     break;
 
                 case ServerMessageCode.BettingStopped:
-                    var bettingStoppedData = JsonConvert.DeserializeObject<BettingStoppedData>(data);
+                    var bettingStoppedData = JsonUtility.FromJson<BettingStoppedData>(dataJson);
                     OnBettingStopped?.Invoke(bettingStoppedData);
+                    break;
+                case ServerMessageCode.SelectRoomResult:
+                    var data = JsonUtility.FromJson<SelectRoomData>(dataJson);
+                    OnSelectRooom?.Invoke(data);
                     break;
 
                 default:

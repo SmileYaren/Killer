@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
 
 namespace DTSGame.Client.Models
 {
@@ -34,6 +33,7 @@ namespace DTSGame.Client.Models
         public const int StartResult = 3031;            // 游戏开始
         public const int SysSendResult = 3032;          // 系统推送游戏信息
         public const int BetResult = 3035;              // 投注消息
+        public const int SelectRoomResult = 3036;        // 投注消息
         public const int KillResult = 3041;             // 杀手进入游戏
         public const int WinResult = 3042;              // 躲避杀手成功
         public const int LoseResult = 3043;             // 躲避杀手失败
@@ -65,8 +65,6 @@ namespace DTSGame.Client.Models
     public class WSMessage
     {
         public int code;
-        public JObject data;
-
     }
 
     /// <summary>
@@ -170,6 +168,7 @@ namespace DTSGame.Client.Models
         public double[] roomList;
     }
 
+
     /// <summary>
     /// 用户信息
     /// </summary>
@@ -182,7 +181,29 @@ namespace DTSGame.Client.Models
         public double amount;
         public int avatarId;
     }
+    //UserID     uint      `json:"userId"`            // 前端期望：数字或字符串都可以
+    // Nickname   string    `json:"nickName"`          // 注意：前端期望驼峰命名
+    // RoomID     int       `json:"room_id,omitempty"` // 前端会自动添加此字段
+    // Amount     float64   `json:"amount"`            // 前端期望：用户投注金额
+    // WalletAddr string    `json:"wallet_addr,omitempty"`
+    // AvatarID   int       `json:"avatar_id,omitempty"`
+    // LastActive time.Time `json:"last_active,omitempty"`
+    // InGame     bool      `json:"in_game,omitempty"` // true: 参与游戏, false: 等待区
+    [Serializable]
+    public class GameUser
+    {
+        public int userId;
+        public string nickName;
+        /// <summary>
+        /// 服务器没有传 保留
+        /// </summary>
+        public int room_Id;
+        public double amount;
+        public string wallet_addr;
+        public string avatar_id;
+        public bool in_game;
 
+    }
     /// <summary>
     /// 房间下注信息
     /// </summary>
@@ -191,6 +212,7 @@ namespace DTSGame.Client.Models
     {
         public int roomId;
         public double totalAmount;
+        public List<GameUser> nickNameList;
     }
 
     /// <summary>
@@ -341,5 +363,14 @@ namespace DTSGame.Client.Models
     public class BettingStoppedData
     {
         public long timestamp;
+    }
+    /// <summary>
+    /// 房间选择结果数据（3036）
+    /// </summary>
+    [Serializable]
+    public class SelectRoomData
+    {
+        public int roomId;
+        public int userId;
     }
 }
